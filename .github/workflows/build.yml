@@ -1,28 +1,99 @@
-name: Build APK
-on: [workflow_dispatch, push]
+name: build
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+  workflow_dispatch:
+
 jobs:
-  apk:
+  linux:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - name: Prepare Android project
+
+      - name: Install X11/GL deps
         run: |
-          git clone --depth 1 --branch release-2.30.x https://github.com/libsdl-org/SDL.git SDL
-          cp -r SDL/android-project app
-          mkdir -p app/app/jni/src
-          ln -s "$PWD/SDL" app/app/jni/SDL
-          cp main.cpp app/app/jni/src/main.cpp
-          printf 'LOCAL_PATH := $(call my-dir)\ninclude $(CLEAR_VARS)\nLOCAL_MODULE := main\nLOCAL_C_INCLUDES := $(LOCAL_PATH)/../SDL/include\nLOCAL_SRC_FILES := main.cpp\nLOCAL_SHARED_LIBRARIES := SDL2\nLOCAL_LDLIBS := -lGLESv2 -llog\ninclude $(BUILD_SHARED_LIBRARY)\n' > app/app/jni/src/Android.mk
-          echo "APP_STL := c++_shared" >> app/app/jni/Application.mk
-          echo "APP_ABI := arm64-v8a" >> app/app/jni/Application.mk
-      - name: Build APK
-        working-directory: app
-        run: ./gradlew assembleDebug
+          sudo apt-get update
+          sudo apt-get install -y \
+            libx11-dev libxrandr-dev libxinerama-dev \
+            libxcursor-dev libxi-dev libgl1-mesa-dev
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build -j
+
       - uses: actions/upload-artifact@v4
         with:
-          name: neon-race-apk
-          path: app/app/build/outputs/apk/debug/*.apk
+          name: gonochki-linux
+          path: build/gonochki
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release -j
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gonochki-windows
+          path: build/Release/gonochki.exe
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build -j
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gonochki-macos
+          path: build/gonochki.app
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install NDK and CMake
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager --install "ndk;25.2.9519653" "cmake;3.22.1"
+
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.5'
+
+      - name: Create local.properties
+        working-directory: android
+        run: echo "sdk.dir=$ANDROID_HOME" > local.properties
+
+      - name: Build APK
+        working-directory: android
+        run: gradle assembleDebug --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gonochki-android
+          path: android/app/build/outputs/apk/debug/app-debug.apk
