@@ -26,11 +26,4 @@ jobs:
           EOF
           echo "APP_STL := c++_shared" >> app/app/jni/Application.mk
           echo "APP_ABI := arm64-v8a" >> app/app/jni/Application.mk
-          sed -i 's/org.libsdl.app/com.neonrace.game/' app/app/build.gradle || true
       - name: Build
-        working-directory: app
-        run: ./gradlew assembleDebug
-      - uses: actions/upload-artifact@v4
-        with:
-          name: neon-race-apk
-          path: app/app/build/outputs/apk/debug/*.apk
